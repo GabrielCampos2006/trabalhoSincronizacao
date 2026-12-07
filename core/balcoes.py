@@ -17,8 +17,9 @@ PilhaSuja(jogo)
 from __future__ import annotations
 
 import threading
+import time
 
-from core.modelos import Prato
+from core.modelos import Modo, Prato
 
 
 class BalcaoSaida:
@@ -28,16 +29,27 @@ class BalcaoSaida:
         self.pratos: list[Prato] = []
 
     def colocar(self, prato: Prato) -> None:
-        raise NotImplementedError
+        with self.lock:
+            self.pratos.append(prato)       # fim da lista = mais novo
 
     def pegar(self, vagas: int) -> list:
-        raise NotImplementedError
+        with self.lock:
+            vagas = max(0, vagas)
+            pegos = self.pratos[:vagas]     # começo da lista = mais antigos
+            del self.pratos[:vagas]
+            return pegos
 
     def remover(self, pedido_id: int) -> Prato | None:
-        raise NotImplementedError
+        with self.lock:
+            for i, prato in enumerate(self.pratos):
+                if prato.pedido_id == pedido_id:
+                    return self.pratos.pop(i)
+            return None
 
     def snapshot(self) -> list:
-        raise NotImplementedError
+        with self.lock:
+            return [{'prato_id': p.id, 'pedido_id': p.pedido_id, 'mesa': p.mesa}
+                    for p in self.pratos]
 
 
 class PilhaSuja:
@@ -47,10 +59,30 @@ class PilhaSuja:
         self.pratos: list[Prato] = []
 
     def empilhar(self, prato: Prato) -> None:
-        raise NotImplementedError
+        with self.lock:
+            prato.sujo = True
+            prato.ciclo += 1
+            self.pratos.append(prato)
+        # Fora do lock, pelo mesmo motivo do Salao: o quadro tem lock próprio.
+        self.jogo.quadro.criar_lavagem(prato)
 
     def retirar(self) -> Prato | None:
-        raise NotImplementedError
+        if self.jogo.config.modo == Modo.SEGURO:
+            with self.lock:
+                return self.pratos.pop() if self.pratos else None
+
+        # INSEGURO: confere e retira em dois momentos separados, sem lock.
+        # O sleep abre a "janela" em que outro cozinheiro pode pegar o MESMO prato.
+        if not self.pratos:
+            return None
+        prato = self.pratos[-1]
+        time.sleep(self.jogo.config.atraso_critico)
+        try:
+            self.pratos.remove(prato)
+        except ValueError:
+            pass        # outra thread já tirou: este prato vai ser lavado duas vezes
+        return prato
 
     def snapshot(self) -> int:
-        raise NotImplementedError
+        with self.lock:
+            return len(self.pratos)
