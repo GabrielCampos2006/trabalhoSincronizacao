@@ -54,7 +54,30 @@ class GeradorClientes(threading.Thread):
         super().__init__(name='gerador-clientes', daemon=True)
         self.jogo = jogo
 
+    def proximo_intervalo(self) -> float:
+        cfg = self.jogo.config
+        base = self.jogo.rng.uniform(*cfg.intervalo_clientes) * cfg.escala_tempo
+        # dificuldade progressiva: 10% mais rápido a cada 30 s de jogo
+        fator = 0.9 ** int(self.jogo.agora() // 30)
+        minimo = 4 * cfg.escala_tempo
+        # o mínimo só limita a aceleração; se o intervalo base já é menor (demo), fica ele
+        return max(base * fator, min(base, minimo))
+
+    def esperar(self, segundos: float) -> None:
+        # Conta no relógio do jogo (agora() para durante a pausa), então a pausa
+        # não "adianta" a chegada do próximo cliente.
+        alvo = self.jogo.agora() + segundos
+        while not self.jogo.parar.is_set() and self.jogo.agora() < alvo:
+            self.jogo.parar.wait(min(0.1, max(0.005, alvo - self.jogo.agora())))
+
     def run(self) -> None:
-        # TODO(Denis): substituir pelo laço descrito no docstring.
-        while not self.jogo.parar.is_set():
-            self.jogo.parar.wait(0.1)
+        jogo = self.jogo
+        while not jogo.parar.is_set():
+            self.esperar(self.proximo_intervalo())
+            if jogo.parar.is_set():
+                break
+            id_pedido = jogo.proximo_id_pedido()
+            mesa = jogo.salao.sentar(id_pedido)
+            if mesa is None:
+                continue        # salão cheio: o cliente vai embora, sem penalidade
+            jogo.quadro.novo_pedido(sortear_pedido(jogo.rng, id_pedido, mesa, jogo.agora()))
