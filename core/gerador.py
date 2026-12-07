@@ -19,11 +19,34 @@ from __future__ import annotations
 import random
 import threading
 
+import config
 from core.modelos import Pedido
 
 
 def sortear_pedido(rng: random.Random, id_pedido: int, mesa: int, agora: float) -> Pedido:
-    raise NotImplementedError
+    # 1) escolhe o modelo (Sanduiche, Salada...) com peso igual à 'chance' de cada um
+    pesos = [modelo['chance'] for modelo in config.MODELOS_PEDIDO]
+    modelo = rng.choices(config.MODELOS_PEDIDO, weights=pesos, k=1)[0]
+
+    # 2) sorteia quantos extras vão e quais (rng.sample não repete item)
+    qtd_extras = rng.randint(modelo['extras_min'], modelo['extras_max'])
+    extras = rng.sample(modelo['extras'], qtd_extras)
+    # mantém os extras na ordem do modelo, só para ficar mais fácil de ler no HUD
+    extras.sort(key=modelo['extras'].index)
+    itens = tuple(modelo['obrigatorios']) + tuple(extras)
+
+    # 3) pontos e prazo saem dos ingredientes escolhidos
+    pontos = config.VALOR_MONTAGEM
+    duracao_total = config.DURACAO_MONTAGEM
+    for nome in itens:
+        ingrediente = config.CATALOGO[nome]
+        pontos += ingrediente.valor
+        for passo in ingrediente.passos:
+            duracao_total += passo.duracao
+    prazo = config.PRAZO_BASE + config.FATOR_PRAZO * duracao_total
+
+    return Pedido(id=id_pedido, mesa=mesa, itens=itens, pontos=pontos,
+                  prazo=prazo, criado_em=agora)
 
 
 class GeradorClientes(threading.Thread):
