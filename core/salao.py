@@ -31,10 +31,45 @@ class Salao:
         return self.mesas[numero - 1]
 
     def sentar(self, id_pedido: int) -> int | None:
-        raise NotImplementedError
+        # O semáforo das mesas diz SE tem lugar; o lock decide QUAL mesa.
+        if not self.jogo.recursos['mesas'].tentar():
+            return None
+        with self.lock:
+            for mesa in self.mesas:
+                if mesa.estado == EstadoMesa.LIVRE:
+                    mesa.estado = EstadoMesa.ESPERANDO
+                    mesa.pedido_id = id_pedido
+                    return mesa.numero
+        # Só chega aqui no modo INSEGURO (o tentar() sempre deixa passar):
+        # não achou mesa livre, então devolve a vaga que "pegou".x
+        self.jogo.recursos['mesas'].liberar()
+        return None
 
     def transicionar(self, numero: int, de: EstadoMesa, para: EstadoMesa) -> bool:
-        raise NotImplementedError
+        mesa = self.mesa(numero)
+        with self.lock:
+            # Compara e troca: se outra thread já mudou o estado, esta perde.
+            if mesa.estado != de:
+                return False
+            mesa.estado = para
+            if para == EstadoMesa.LIVRE:
+                mesa.pedido_id = None
+                mesa.prato = None
+                mesa.termina_em = None
+        # liberar() avisa o QuadroTarefas, que tem lock próprio. Chamando fora do
+        # nosso lock, nunca seguramos dois locks ao mesmo tempo (evita deadlock).
+        if para == EstadoMesa.LIVRE:
+            self.jogo.recursos['mesas'].liberar()
+        return True
 
     def snapshot(self) -> list:
-        raise NotImplementedError
+        agora = self.jogo.agora()
+        with self.lock:
+            resultado = []
+            for mesa in self.mesas:
+                restante = None
+                if mesa.estado == EstadoMesa.COMENDO and mesa.termina_em is not None:
+                    restante = max(0.0, mesa.termina_em - agora)
+                resultado.append({'numero': mesa.numero, 'estado': mesa.estado.name,
+                                  'pedido_id': mesa.pedido_id, 'refeicao_restante': restante})
+            return resultado
