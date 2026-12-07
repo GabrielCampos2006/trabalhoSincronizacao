@@ -26,7 +26,13 @@ from core.modelos import Comando, Pedido
 
 
 def calcular_pontos(pedido: Pedido, agora: float) -> tuple[int, str]:
-    raise NotImplementedError
+    limite = pedido.criado_em + pedido.prazo
+    if agora > limite:
+        # passou do prazo: metade dos pontos e conta como erro no Placar
+        return pedido.pontos // 2, 'atrasado'
+    # no prazo: bônus de até 50%, proporcional ao tempo que ainda sobrava
+    sobrou = limite - agora
+    return round(pedido.pontos * (1 + 0.5 * sobrou / pedido.prazo)), 'servido'
 
 
 def aplicar(jogo, comando: Comando) -> str:
