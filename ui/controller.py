@@ -13,7 +13,7 @@ VELOCIDADE_GARCOM = 240.0  # pixels por segundo
 def criar_garcom_rect() -> pygame.Rect:
     """Retângulo inicial do garçom dentro da área permitida."""
     area = pygame.Rect(*config.AREA_GARCOM)
-    largura, altura = 48, 64
+    largura, altura = 128, 128
     x = area.centerx - largura // 2
     y = area.centery - altura // 2
     rect = pygame.Rect(x, y, largura, altura)

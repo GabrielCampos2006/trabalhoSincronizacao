@@ -17,8 +17,14 @@ COR_PAINEL = (20, 24, 34, 215)
 
 _FONTES: dict[int, pygame.font.Font] = {}
 _SPRITES: dict[str, pygame.Surface] = {}
+
+_FRAMES_GARCOM: dict[str, list[pygame.Surface]] = {}
+_ULTIMA_POS_GARCOM: tuple[int, int] | None = None
+_DIRECAO_GARCOM: int = 0
 _POSICOES_COZINHEIROS: dict[int, list[float]] = {}
 _VELOCIDADE_COZINHEIRO = 190.0  # pixels por segundo
+_FRAMES_PERSONAGEM: dict[tuple[str, int, int], list[pygame.Surface]] = {}
+_DIRECOES_COZINHEIROS: dict[int, int] = {}
 
 _ESTACAO_POR_ESTADO = {
     'CORTANDO': 'bancadas',
@@ -29,6 +35,8 @@ _ESTACAO_POR_ESTADO = {
     'LAVANDO': 'pia',
     'REPONDO': 'despensa',
 }
+
+_SPRITES_3SLICE: dict[tuple[str, int, int], pygame.Surface] = {}
 
 
 def _fonte(tamanho: int = 20) -> pygame.font.Font:
@@ -48,7 +56,7 @@ def _carregar_sprite(chave: str) -> pygame.Surface:
         try:
             surf = pygame.image.load(str(caminho)).convert_alpha()
             if surf.get_size() != (largura, altura):
-                surf = pygame.transform.smoothscale(surf, (largura, altura))
+                surf = pygame.transform.scale(surf, (largura, altura))
             _SPRITES[chave] = surf
             return surf
         except pygame.error:
@@ -60,6 +68,31 @@ def _carregar_sprite(chave: str) -> pygame.Surface:
     _SPRITES[chave] = surf
     return surf
 
+def _carregar_frames_4dir(chave: str, largura_alvo: int, altura_alvo: int) -> list[pygame.Surface]:
+    cache_key = (chave, largura_alvo, altura_alvo)
+    if cache_key in _FRAMES_PERSONAGEM:
+        return _FRAMES_PERSONAGEM[cache_key]
+
+    caminho = Path(config.DIR_ASSETS) / chave
+    if not caminho.exists():
+        base = _carregar_sprite(chave)
+        _FRAMES_PERSONAGEM[cache_key] = [base] * 4
+        return _FRAMES_PERSONAGEM[cache_key]
+
+    sheet = pygame.image.load(str(caminho)).convert_alpha()
+    w_total, h_total = sheet.get_size()
+    largura_quadro = w_total // 4
+
+    frames = []
+    for i in range(4):
+        rect_corte = pygame.Rect(i * largura_quadro, 0, largura_quadro, h_total)
+        recorte = sheet.subsurface(rect_corte)
+        if (largura_quadro, h_total) != (largura_alvo, altura_alvo):
+            recorte = pygame.transform.scale(recorte, (largura_alvo, altura_alvo))
+        frames.append(recorte)
+
+    _FRAMES_PERSONAGEM[cache_key] = frames
+    return frames
 
 def _desenhar_caixa(tela: pygame.Surface, rect: pygame.Rect, cor_borda=(80, 95, 125)) -> None:
     painel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
@@ -85,6 +118,7 @@ def _atualizar_posicao_cozinheiro(idx: int, estado: str, dt: float) -> tuple[int
     alvo_x, alvo_y = _alvo_cozinheiro(idx, estado)
     if idx not in _POSICOES_COZINHEIROS:
         _POSICOES_COZINHEIROS[idx] = [alvo_x, alvo_y]
+        _DIRECOES_COZINHEIROS[idx] = 0
         return round(alvo_x), round(alvo_y)
 
     atual_x, atual_y = _POSICOES_COZINHEIROS[idx]
@@ -95,7 +129,14 @@ def _atualizar_posicao_cozinheiro(idx: int, estado: str, dt: float) -> tuple[int
 
     if dist <= passo or dist == 0:
         _POSICOES_COZINHEIROS[idx] = [alvo_x, alvo_y]
+        # Quando chega na estação trabalhando, vira de costas (2) para a bancada; se ocioso, olha para frente (0)
+        _DIRECOES_COZINHEIROS[idx] = 0 if estado == 'OCIOSO' else 2
     else:
+        if abs(dx) >= abs(dy):
+            _DIRECOES_COZINHEIROS[idx] = 1 if dx > 0 else 3  # 1 = direita, 3 = esquerda
+        else:
+            _DIRECOES_COZINHEIROS[idx] = 0 if dy > 0 else 2  # 0 = baixo, 2 = cima
+
         _POSICOES_COZINHEIROS[idx][0] = atual_x + (dx / dist) * passo
         _POSICOES_COZINHEIROS[idx][1] = atual_y + (dy / dist) * passo
 
@@ -227,10 +268,19 @@ def desenhar_salao(
         else:
             sprite_key = f'estacoes/{chave}.png'
         tela.blit(_carregar_sprite(sprite_key), rect.topleft)
-        pygame.draw.rect(tela, (220, 225, 235), rect, 1)
         tela.blit(f_peq.render(chave, True, COR_TEXTO), (rect.x + 4, rect.y + 2))
 
     # Desenha estado de cada mesa e cliente
+    # 1. Desenha primeiro as estações que NÃO são mesas (balcões, fogões, pia, etc.)
+    for chave, coords in config.ESTACOES.items():
+        if not chave.startswith('mesa:'):
+            rect = pygame.Rect(*coords)
+            tela.blit(_carregar_sprite(f'estacoes/{chave}.png'), rect.topleft)
+
+    # 2. Desenha cada cliente (atrás), depois a mesa (por cima) e por último os textos/pratos
+    largura_cli, altura_cli = 128, 128
+    frames_cli = _carregar_frames_4dir('personagens/cliente.png', largura_cli, altura_cli)
+
     for mesa in snap['mesas']:
         chave_mesa = f"mesa:{mesa['numero']}"
         coords = config.ESTACOES.get(chave_mesa)
@@ -238,23 +288,29 @@ def desenhar_salao(
             continue
         m_rect = pygame.Rect(*coords)
         estado = mesa['estado']
+
+        # Camada de trás: Cliente (se estiver esperando ou comendo)
+        if estado in ('ESPERANDO', 'COMENDO'):
+            cli = frames_cli[0]
+            # Ajuste o "+ 24" para descer mais o cliente atrás da mesa
+            pos_y_cli = m_rect.y - cli.get_height() + 12
+            tela.blit(cli, (m_rect.centerx - cli.get_width() // 2, pos_y_cli))
+
+        # Camada da frente: Sprite da mesa (cobre a parte de baixo do cliente)
+        tela.blit(_carregar_sprite('estacoes/mesa.png'), m_rect.topleft)
+
+        # Camada de topo: Textos de status e prato sujo sobre a mesa
         cor_est = COR_OK if estado == 'LIVRE' else (COR_ALERTA if estado == 'SUJA' else COR_DESTAQUE)
         tela.blit(f_med.render(estado, True, cor_est), (m_rect.x + 6, m_rect.y + 22))
 
         if mesa['pedido_id'] is not None:
             tela.blit(f_peq.render(f"Ped #{mesa['pedido_id']}", True, COR_TEXTO), (m_rect.x + 6, m_rect.y + 42))
 
-        if estado == 'ESPERANDO':
-            cli = _carregar_sprite('personagens/cliente_esperando.png')
-            tela.blit(cli, (m_rect.centerx - cli.get_width() // 2, m_rect.y - cli.get_height() + 8))
-        elif estado == 'COMENDO':
-            cli = _carregar_sprite('personagens/cliente_comendo.png')
-            tela.blit(cli, (m_rect.centerx - cli.get_width() // 2, m_rect.y - cli.get_height() + 8))
-            if mesa.get('refeicao_restante') is not None:
-                tela.blit(
-                    f_peq.render(f"Come: {mesa['refeicao_restante']:.1f}s", True, COR_OK),
-                    (m_rect.x + 6, m_rect.y + 62),
-                )
+        if estado == 'COMENDO' and mesa.get('refeicao_restante') is not None:
+            tela.blit(
+                f_peq.render(f"Come: {mesa['refeicao_restante']:.1f}s", True, COR_OK),
+                (m_rect.x + 6, m_rect.y + 62),
+            )
         elif estado == 'SUJA':
             prato_sujo = _carregar_sprite('icones/prato_sujo.png')
             tela.blit(prato_sujo, (m_rect.right - 36, m_rect.bottom - 36))
@@ -275,26 +331,41 @@ def desenhar_salao(
         tela.blit(f_med.render(f"Sujos no balcao: {sujos_qtd}", True, COR_ALERTA), (s_rect.x + 8, s_rect.y + 24))
 
     # Cozinheiros caminhando até a estação da tarefa atual
+    largura_coz, altura_coz = 128, 128  # Ajuste aqui caso queira o cozinheiro maior ou menor
     for idx, coz in enumerate(snap['cozinheiros']):
-        spr = _carregar_sprite(f"personagens/cozinheiro_{(idx % 3) + 1}.png")
+        coz_key = f"personagens/cozinheiro_{(idx % 3) + 1}.png"
+        frames_coz = _carregar_frames_4dir(coz_key, largura_coz, altura_coz)
         cx, cy = _atualizar_posicao_cozinheiro(coz['id'], coz['estado'], dt)
-        tela.blit(spr, (cx, cy))
+
+        direcao = _DIRECOES_COZINHEIROS.get(coz['id'], 0)
+        tela.blit(frames_coz[direcao], (cx, cy))
+
         est_key = f"icones/estado_{coz['estado'].lower()}.png"
-        tela.blit(_carregar_sprite(est_key), (cx + 52, cy + 4))
-        tela.blit(f_peq.render(f"C{coz['id']}: {coz['estado']}", True, COR_TEXTO), (cx, cy + 66))
+        tela.blit(_carregar_sprite(est_key), (cx + largura_coz + 4, cy + 4))
+        tela.blit(f_peq.render(f"C{coz['id']}: {coz['estado']}", True, COR_TEXTO), (cx, cy + altura_coz + 2))
 
     # Garçom (muda sprite conforme a bandeja)
-    bandeja = snap.get('bandeja', [])
-    if not bandeja:
-        garcom_key = 'personagens/garcom_vazio.png'
-    elif any(item.get('sujo') for item in bandeja):
-        garcom_key = 'personagens/garcom_sujo.png'
-    else:
-        garcom_key = 'personagens/garcom_pronto.png'
+    global _ULTIMA_POS_GARCOM, _DIRECAO_GARCOM
 
-    garcom_spr = _carregar_sprite(garcom_key)
-    tela.blit(garcom_spr, garcom_rect.topleft)
-    pygame.draw.rect(tela, COR_DESTAQUE, garcom_rect, 1)
+    # Calcula a direção comparando a posição atual com o frame anterior
+    pos_atual = (garcom_rect.x, garcom_rect.y)
+    if _ULTIMA_POS_GARCOM is not None and pos_atual != _ULTIMA_POS_GARCOM:
+        dx = pos_atual[0] - _ULTIMA_POS_GARCOM[0]
+        dy = pos_atual[1] - _ULTIMA_POS_GARCOM[1]
+        if abs(dx) >= abs(dy):
+            _DIRECAO_GARCOM = 1 if dx > 0 else 3
+        else:
+            _DIRECAO_GARCOM = 0 if dy > 0 else 2
+    _ULTIMA_POS_GARCOM = pos_atual
+
+    garcom_key = 'personagens/empregada_total.png'
+
+    frames_garcom = _carregar_frames_4dir(garcom_key, garcom_rect.width, garcom_rect.height)
+    tela.blit(frames_garcom[_DIRECAO_GARCOM], garcom_rect.topleft)
+
+    garcom_key = 'personagens/empregada total.png'  # ou o nome exato que você salvou em assets/personagens/
+    frames_garcom = _carregar_frames_4dir(garcom_key, garcom_rect.width, garcom_rect.height)
+    tela.blit(frames_garcom[_DIRECAO_GARCOM], garcom_rect.topleft)
 
 
 def desenhar_menu(tela: pygame.Surface, opcoes: tuple[str, ...] | list[str], selecionada: int) -> None:

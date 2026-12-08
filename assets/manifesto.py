@@ -15,6 +15,7 @@ ASSETS = {
     'personagens/garcom_vazio.png': (48, 64, (70, 130, 200)),
     'personagens/garcom_pronto.png': (48, 64, (70, 170, 200)),
     'personagens/garcom_sujo.png': (48, 64, (120, 100, 200)),
+    'personagens/empregada_total.png': (48, 64, (200, 200, 200)),
     'personagens/cozinheiro_1.png': (48, 64, (230, 230, 230)),
     'personagens/cozinheiro_2.png': (48, 64, (220, 220, 200)),
     'personagens/cozinheiro_3.png': (48, 64, (240, 220, 220)),
