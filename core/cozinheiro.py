@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import config
 from core.modelos import (
@@ -33,6 +34,20 @@ class Cozinheiro(threading.Thread):
         while self.jogo.pausado.is_set() and not self.jogo.parar.is_set():
             self.jogo.parar.wait(0.05)
 
+    def _dormir(self, segundos: float) -> None:
+        """Espera 'segundos' de jogo: a pausa congela a contagem e 'parar' acorda na hora."""
+        restante = segundos
+        ultimo = time.monotonic()
+        while restante > 0 and not self.jogo.parar.is_set():
+            if self.jogo.pausado.is_set():
+                self.jogo.parar.wait(0.05)
+                ultimo = time.monotonic()
+                continue
+            self.jogo.parar.wait(min(0.05, restante))
+            agora = time.monotonic()
+            restante -= agora - ultimo
+            ultimo = agora
+
     def _descrever(self, tarefa: Tarefa) -> str:
         acao = tarefa.tipo.name.lower()
         if tarefa.tipo == TipoTarefa.LAVAR:
@@ -52,7 +67,7 @@ class Cozinheiro(threading.Thread):
 
             if tarefa.tipo == TipoTarefa.LAVAR:
                 prato = self.jogo.sujos.retirar()
-                self.jogo.parar.wait(cfg.tempo_lavar * cfg.escala_tempo)
+                self._dormir(cfg.tempo_lavar * cfg.escala_tempo)
                 if prato is not None and not self.jogo.parar.is_set():
                     self.jogo.auditoria.registrar_lavagem(prato.id, prato.ciclo)
                     prato.sujo = False
@@ -60,13 +75,13 @@ class Cozinheiro(threading.Thread):
                 return
 
             if tarefa.tipo == TipoTarefa.REPOR:
-                self.jogo.parar.wait(config.DURACAO_REPOR * cfg.escala_tempo)
+                self._dormir(config.DURACAO_REPOR * cfg.escala_tempo)
                 if not self.jogo.parar.is_set() and tarefa.ingrediente is not None:
                     self.jogo.estoque.repor(tarefa.ingrediente, cfg.repor_qtd, self.id)
                 return
 
             # Tarefas de preparo ou MONTAR
-            self.jogo.parar.wait(tarefa.duracao * cfg.escala_tempo)
+            self._dormir(tarefa.duracao * cfg.escala_tempo)
             if self.jogo.parar.is_set():
                 return
 

@@ -60,7 +60,7 @@ def test_montar_grafo_cadeias_e_montagem():
 
 def test_reservar_pratos_ordem_chegada_e_limite():
     ing = next(iter(config.CATALOGO.keys()))
-    jogo = Jogo(Config(n_pratos=1), dubles=True)
+    jogo = Jogo(Config(n_pratos=1))
 
     p1 = _fazer_pedido(1, (ing,))
     p2 = _fazer_pedido(2, (ing,))
@@ -81,7 +81,7 @@ def test_reservar_pratos_ordem_chegada_e_limite():
 
 def test_concluir_desbloqueia_dependentes_ate_montar():
     ing = next(iter(config.CATALOGO.keys()))
-    jogo = Jogo(Config(n_pratos=2, n_fogoes=4, n_bancadas=4), dubles=True)
+    jogo = Jogo(Config(n_pratos=2, n_fogoes=4, n_bancadas=4))
 
     p1 = _fazer_pedido(1, (ing,))
     jogo.quadro.novo_pedido(p1)
@@ -102,7 +102,7 @@ def test_concluir_desbloqueia_dependentes_ate_montar():
 
 def test_prioridade_lavar_antes_de_preparo():
     ing = next(iter(config.CATALOGO.keys()))
-    jogo = Jogo(Config(n_pratos=2, n_pias=1, n_fogoes=2, n_bancadas=2), dubles=True)
+    jogo = Jogo(Config(n_pratos=2, n_pias=1, n_fogoes=2, n_bancadas=2))
 
     jogo.quadro.novo_pedido(_fazer_pedido(1, (ing,)))
     jogo.quadro.criar_lavagem(Prato(id=99, sujo=True))
@@ -116,7 +116,7 @@ def test_prioridade_lavar_antes_de_preparo():
 
 def test_cancelar_pedido_e_transicao_unica():
     ing = next(iter(config.CATALOGO.keys()))
-    jogo = Jogo(Config(n_pratos=2), dubles=True)
+    jogo = Jogo(Config(n_pratos=2))
 
     p1 = _fazer_pedido(1, (ing,))
     jogo.quadro.novo_pedido(p1)
@@ -135,9 +135,7 @@ def test_escolher_seguro_sem_duplicacao_concorrente():
     ing = next(iter(config.CATALOGO.keys()))
     n_pedidos = 20
     jogo = Jogo(
-        Config(modo=Modo.SEGURO, n_pratos=n_pedidos, n_fogoes=20, n_bancadas=20, estoque_inicial=100),
-        dubles=True,
-    )
+        Config(modo=Modo.SEGURO, n_pratos=n_pedidos, n_fogoes=20, n_bancadas=20, estoque_inicial=100))
 
     for i in range(1, n_pedidos + 1):
         jogo.quadro.novo_pedido(_fazer_pedido(i, (ing,)))
@@ -190,9 +188,7 @@ class _PilhaSujaMock:
 
 def test_cozinheiro_lavagem_com_mock():
     jogo = Jogo(
-        Config(modo=Modo.SEGURO, n_cozinheiros=1, n_pratos=1, n_pias=1, escala_tempo=0.01),
-        dubles=True,
-    )
+        Config(modo=Modo.SEGURO, n_cozinheiros=1, n_pratos=1, n_pias=1, escala_tempo=0.01))
     prato_sujo = Prato(id=42, sujo=True)
     jogo.sujos = _PilhaSujaMock([prato_sujo])
     jogo.barreira = None
@@ -234,9 +230,7 @@ def test_marco_m3_tres_cozinheiros_em_paralelo():
             n_bancadas=n_bancadas,
             escala_tempo=0.03,
             estoque_inicial=50,
-        ),
-        dubles=True,
-    )
+        ))
     balcao_mock = _BalcaoMock()
     jogo.balcao = balcao_mock
     jogo.barreira = threading.Barrier(n_cozinheiros)

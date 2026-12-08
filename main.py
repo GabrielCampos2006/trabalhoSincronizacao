@@ -1,6 +1,8 @@
 """Ponto de entrada do Restaurante Express Concorrente."""
 from __future__ import annotations
 
+import time
+
 import pygame
 
 from config import FPS, JANELA
@@ -9,6 +11,10 @@ from core.snapshot import snapshot_exemplo
 from ui import view
 from ui.controller import atualizar_movimento, criar_garcom_rect
 from ui.telas import GerenciadorTelas, OPCOES_MENU
+
+# O HUD em texto é atualizado 4 vezes por segundo, a partir de um snapshot do núcleo.
+# O desenho e o movimento do garçom continuam a 40 quadros por segundo.
+PERIODO_SNAPSHOT = 0.25
 
 
 def main() -> None:
@@ -19,6 +25,9 @@ def main() -> None:
 
     gerenciador = GerenciadorTelas()
     garcom_rect = criar_garcom_rect()
+    snap = snapshot_exemplo('SEGURO')       # usado fora da partida (menu, controles)
+    proximo_snap = 0.0
+    tela_anterior = None
 
     try:
         while not gerenciador.sair_app:
@@ -32,19 +41,20 @@ def main() -> None:
             if gerenciador.sair_app:
                 break
 
-            snap = (
-                gerenciador.jogo.snapshot()
-                if gerenciador.jogo is not None
-                else snapshot_exemplo('SEGURO')
-            )
-            gerenciador.sincronizar_fim_de_jogo(snap)
-
-            if gerenciador.jogo is not None:
+            # Snapshot periódico. Ao trocar de tela, tira outro na hora: na falha e no
+            # resultado o jogo já foi encerrado, então esse é o placar final.
+            agora = time.monotonic()
+            mudou_de_tela = gerenciador.tela_atual != tela_anterior
+            tela_anterior = gerenciador.tela_atual
+            if gerenciador.jogo is None:
+                snap = snapshot_exemplo('SEGURO')
+            elif mudou_de_tela or agora >= proximo_snap:
                 snap = gerenciador.jogo.snapshot()
+                proximo_snap = agora + PERIODO_SNAPSHOT
+                gerenciador.sincronizar_fim_de_jogo(snap)
 
-            if gerenciador.tela_atual == Tela.JOGANDO and not snap.get('pausado'):
-                teclas = pygame.key.get_pressed()
-                atualizar_movimento(garcom_rect, teclas, dt)
+            if gerenciador.tela_atual == Tela.JOGANDO:
+                atualizar_movimento(garcom_rect, pygame.key.get_pressed(), dt)
 
             tela.fill((25, 28, 36))
 

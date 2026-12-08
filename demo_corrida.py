@@ -1,7 +1,7 @@
 """Demonstração da condição de corrida.
 
-    python demo_corrida.py --modo inseguro  é a inconsistências aparecem
-    python demo_corrida.py --modo seguro     é a tudo zerado e dentro dos limites
+    python demo_corrida.py --modo inseguro   -> as inconsistências aparecem
+    python demo_corrida.py --modo seguro     -> tudo zerado e dentro dos limites
 """
 from __future__ import annotations
 

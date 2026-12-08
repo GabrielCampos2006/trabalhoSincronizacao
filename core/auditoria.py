@@ -101,8 +101,11 @@ class Auditoria:
 
 
 def _recursos_do_jogo(jogo) -> list[Recurso]:
-    """Acha os Recursos do Jogo (fogoes, bancadas, pia, pratos e as mesas do Salao)."""
+    """Acha os Recursos do Jogo: jogo.recursos (fogoes, bancadas, pia, mesas e pratos)."""
     candidatos = list(vars(jogo).values())
+    dicionario = getattr(jogo, 'recursos', None)    # 'mesas' só existe dentro deste dict
+    if isinstance(dicionario, dict):
+        candidatos.extend(dicionario.values())
     salao = getattr(jogo, 'salao', None)
     if salao is not None:
         candidatos.append(getattr(salao, 'recurso_mesas', None))

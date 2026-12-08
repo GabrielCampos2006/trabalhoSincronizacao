@@ -27,7 +27,7 @@ from core.supervisor import Supervisor
 
 
 class Jogo:
-    def __init__(self, config: Config | None = None, dubles: bool = False):
+    def __init__(self, config: Config | None = None):
         self.config = config or Config()
         c = self.config
         seguro = c.modo == Modo.SEGURO
@@ -44,19 +44,13 @@ class Jogo:
         self._ultimo_pedido = 0
         self._threads: list[threading.Thread] = []
 
-        if dubles:      # TEMPORÁRIO: apagar com core/dubles.py quando o M1 estiver pronto
-            from core.dubles import AuditoriaFalsa, EstoqueFalso, PlacarFalso, RecursoFalso
-            aud_cls, est_cls, plac_cls, rec_cls = AuditoriaFalsa, EstoqueFalso, PlacarFalso, RecursoFalso
-        else:
-            aud_cls, est_cls, plac_cls, rec_cls = Auditoria, Estoque, Placar, Recurso
-
-        self.auditoria = aud_cls(c)
-        self.estoque = est_cls(c, seguro, self.auditoria)
-        self.placar = plac_cls(c, seguro, self.auditoria)
+        self.auditoria = Auditoria(c)
+        self.estoque = Estoque(c, seguro, self.auditoria)
+        self.placar = Placar(c, seguro, self.auditoria)
         self.quadro = QuadroTarefas(self)
         capacidades = {'fogoes': c.n_fogoes, 'bancadas': c.n_bancadas, 'pia': c.n_pias,
                        'mesas': c.n_mesas, 'pratos': c.n_pratos}
-        self.recursos = {n: rec_cls(n, capacidades[n], seguro, self._avisar_quadro)
+        self.recursos = {n: Recurso(n, capacidades[n], seguro, self._avisar_quadro)
                          for n in NOMES_RECURSOS}
         self.fogoes = self.recursos['fogoes']
         self.bancadas = self.recursos['bancadas']
@@ -71,10 +65,8 @@ class Jogo:
         self.bandeja: list = []                               # só aplicar() em garcom.py altera
 
     def _avisar_quadro(self) -> None:
-        try:
-            self.quadro.avisar()
-        except NotImplementedError:     # tolerância temporária até o Henrique entregar o quadro
-            pass
+        """Callback dos Recursos: ao liberar uma unidade, acorda os cozinheiros que esperam."""
+        self.quadro.avisar()
 
     # ---------- relógio da partida (desconta o tempo pausado) ----------
     def agora(self) -> float:

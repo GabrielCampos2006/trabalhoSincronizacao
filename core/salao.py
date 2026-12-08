@@ -41,7 +41,7 @@ class Salao:
                     mesa.pedido_id = id_pedido
                     return mesa.numero
         # Só chega aqui no modo INSEGURO (o tentar() sempre deixa passar):
-        # não achou mesa livre, então devolve a vaga que "pegou".x
+        # não achou mesa livre, então devolve a vaga que "pegou".
         self.jogo.recursos['mesas'].liberar()
         return None
 

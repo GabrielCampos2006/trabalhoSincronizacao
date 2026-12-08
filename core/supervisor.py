@@ -1,6 +1,6 @@
 """Supervisor: relógios do salão e fim da partida. Dono: Denis.
 
-CONTRATO do run() (hoje só espera o jogo encerrar; implementar no marco M4)
+CONTRATO do run()
     a cada 0,25 s (respeitando a pausa):
       - mesa COMENDO com agora >= termina_em: salao.transicionar(n, COMENDO, SUJA)
       - pedido com agora > criado_em + FATOR_PACIENCIA * prazo e mesa ESPERANDO:

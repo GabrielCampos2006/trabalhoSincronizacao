@@ -126,9 +126,10 @@ class QuadroTarefas:
             self._tarefas[t.id] = t
             self._cond.notify_all()
 
-    def _verificar_reposicoes(self) -> None:
+    def _verificar_reposicoes(self, estoque_atual: dict | None = None) -> None:
         """Cria tarefas REPOR para ingredientes abaixo de LIMITE_REPOSICAO (se ainda não houver)."""
-        estoque_atual = self.jogo.estoque.snapshot()
+        if estoque_atual is None:
+            estoque_atual = self.jogo.estoque.snapshot()
         with self._cond:
             for nome, qtd in estoque_atual.items():
                 if qtd < config.LIMITE_REPOSICAO and nome not in self._reposicoes_ativas:
@@ -147,34 +148,46 @@ class QuadroTarefas:
                     self._tarefas[t.id] = t
                     self._reposicoes_ativas.add(nome)
 
-    def _chave_prioridade(self, tarefa: Tarefa) -> tuple:
-        """Ordem de prioridade das tarefas (seção 4.6): LAVAR -> REPOR -> MONTAR -> preparo por prazo."""
-        if tarefa.tipo == TipoTarefa.LAVAR:
-            return (0, tarefa.id)
-        if tarefa.tipo == TipoTarefa.REPOR:
-            return (1, tarefa.id)
-        if tarefa.tipo == TipoTarefa.MONTAR:
-            ped = self._pedidos.get(tarefa.pedido_id)
-            prazo_fim = (ped.criado_em + ped.prazo) if ped else float('inf')
-            return (2, prazo_fim, tarefa.id)
+    def _chave_prioridade(self, tarefa: Tarefa, limpos: int, estoque: dict) -> tuple:
+        """Ordem da seção 4.6 (menor = escolhe primeiro):
+        0 lavar, se restar 1 prato limpo ou nenhum | 1 montar (e repor ingrediente zerado)
+        2 preparo do pedido mais antigo | 3 lavar | 4 repor.
+        """
         ped = self._pedidos.get(tarefa.pedido_id)
-        prazo_fim = (ped.criado_em + ped.prazo) if ped else float('inf')
-        return (3, prazo_fim, tarefa.id)
+        criado = ped.criado_em if ped is not None else float('inf')
+        if tarefa.tipo == TipoTarefa.LAVAR:
+            return (0 if limpos <= 1 else 3, 0.0, tarefa.id)
+        if tarefa.tipo == TipoTarefa.REPOR:
+            if estoque.get(tarefa.ingrediente, 1) <= 0:
+                return (1, -1.0, tarefa.id)      # zerou: sobe para a posição de montar
+            return (4, 0.0, tarefa.id)
+        if tarefa.tipo == TipoTarefa.MONTAR:
+            return (1, criado, tarefa.id)
+        return (2, criado, tarefa.id)
+
+    def _candidatas(self, estoque: dict) -> list[Tarefa]:
+        """Tarefas PRONTAS em ordem de prioridade. Chamar com o lock do quadro."""
+        rec = self.jogo.recursos['pratos'].snapshot()
+        limpos = rec['capacidade'] - rec['em_uso']
+        candidatas = [
+            t for t in self._tarefas.values()
+            if t.status == StatusTarefa.PRONTA
+            # sem estoque a tarefa nem é considerada: não pega recurso só para devolver em seguida
+            and not (t.retira_estoque and estoque.get(t.ingrediente, 0) <= 0)
+        ]
+        candidatas.sort(key=lambda t: self._chave_prioridade(t, limpos, estoque))
+        return candidatas
 
     def escolher(self, id_cozinheiro: int) -> Tarefa | None:
         self.reservar_pratos()
-        self._verificar_reposicoes()
+        estoque = self.jogo.estoque.snapshot()
+        self._verificar_reposicoes(estoque)
 
         seguro = self.jogo.config.modo == Modo.SEGURO
 
         if seguro:
             with self._cond:
-                candidatas = [
-                    t for t in self._tarefas.values()
-                    if t.status == StatusTarefa.PRONTA
-                ]
-                candidatas.sort(key=self._chave_prioridade)
-                for t in candidatas:
+                for t in self._candidatas(estoque):
                     if t.recurso is not None and not self.jogo.recursos[t.recurso].tentar():
                         continue
                     if t.retira_estoque:
@@ -188,11 +201,7 @@ class QuadroTarefas:
 
         # Modo INSEGURO: lê PRONTA, dorme atraso_critico e marca EM_EXECUCAO sem conferir.
         with self._cond:
-            candidatas = [
-                t for t in self._tarefas.values()
-                if t.status == StatusTarefa.PRONTA
-            ]
-            candidatas.sort(key=self._chave_prioridade)
+            candidatas = self._candidatas(estoque)
 
         for t in candidatas:
             if t.recurso is not None and not self.jogo.recursos[t.recurso].tentar():
@@ -261,8 +270,11 @@ class QuadroTarefas:
         agora = self.jogo.agora()
         with self._cond:
             pedidos_snap = []
+            ativos = (StatusPedido.NA_FILA, StatusPedido.EM_PREPARO, StatusPedido.PRONTO)
             for pid in self._ordem_pedidos:
                 p = self._pedidos[pid]
+                if p.status not in ativos:      # servidos e cancelados saem da fila do HUD
+                    continue
                 prazo_fim = p.criado_em + p.prazo
                 paciencia_fim = p.criado_em + config.FATOR_PACIENCIA * p.prazo
                 pedidos_snap.append({

@@ -1,11 +1,12 @@
 """Máquina de telas (menu, controles, jogando, pausado, falha, resultado). Dono: Gabriel (M5)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import pygame
 
 from core.jogo import Jogo
-from core.modelos import Config, Modo, Tela, config_demo
+from core.modelos import Config, Modo, Tela, TipoComando, config_demo
+from ui.controller import disparar_acao_garcom
 
 TRANSICOES = {
     Tela.MENU: {Tela.JOGANDO, Tela.CONTROLES},
@@ -44,7 +45,6 @@ class GerenciadorTelas:
     ultimo_config: Config | None = None
     status_msg: str = ''
     sair_app: bool = False
-    _extras: dict = field(default_factory=dict)
 
     def ir_para(self, nova_tela: Tela) -> bool:
         if pode_ir(self.tela_atual, nova_tela):
@@ -55,7 +55,7 @@ class GerenciadorTelas:
     def iniciar_partida(self, cfg: Config) -> None:
         self.encerrar_jogo_atual()
         self.ultimo_config = cfg
-        novo_jogo = Jogo(cfg, dubles=False)
+        novo_jogo = Jogo(cfg)
         novo_jogo.iniciar()
         self.jogo = novo_jogo
         self.status_msg = ''
@@ -77,6 +77,10 @@ class GerenciadorTelas:
 
     def sincronizar_fim_de_jogo(self, snap: dict | None) -> None:
         if self.tela_atual == Tela.JOGANDO and snap and snap.get('fim'):
+            # Para as threads: a tela final mostra o placar congelado, sem o jogo
+            # continuar rodando por trás (pontos e erros ainda mudariam).
+            if self.jogo is not None:
+                self.jogo.encerrar()
             if snap['fim'] == 'ERROS':
                 self.ir_para(Tela.FALHA)
             else:
@@ -147,14 +151,14 @@ class GerenciadorTelas:
             elif key == pygame.K_q:
                 self.encerrar_jogo_atual()
                 self.sair_app = True
-            elif key == pygame.K_f and self.jogo is not None:
-                from core.modelos import TipoComando
-                from ui.controller import disparar_acao_garcom
-                self.status_msg = disparar_acao_garcom(self.jogo, garcom_rect, TipoComando.PEGAR)
-            elif key == pygame.K_e and self.jogo is not None:
-                from core.modelos import TipoComando
-                from ui.controller import disparar_acao_garcom
-                self.status_msg = disparar_acao_garcom(self.jogo, garcom_rect, TipoComando.ENTREGAR)
+            elif key in (pygame.K_f, pygame.K_e) and self.jogo is not None:
+                if self.jogo.config.garcom_auto:
+                    # Na demonstração o GarcomAuto é o único a mexer na bandeja
+                    # (confinamento de thread): comandos do teclado ficam de fora.
+                    self.status_msg = 'Demonstracao: garcom automatico ativo'
+                else:
+                    tipo = TipoComando.PEGAR if key == pygame.K_f else TipoComando.ENTREGAR
+                    self.status_msg = disparar_acao_garcom(self.jogo, garcom_rect, tipo)
 
         elif self.tela_atual == Tela.PAUSADO:
             if key in (pygame.K_UP, pygame.K_w):

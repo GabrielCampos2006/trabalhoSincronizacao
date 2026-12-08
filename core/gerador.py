@@ -6,7 +6,7 @@ CONTRATO
     extras_min a extras_max itens de 'extras' (sem repetir). pontos = soma dos valores dos
     ingredientes + VALOR_MONTAGEM. prazo = PRAZO_BASE + FATOR_PRAZO * soma das durações dos passos
     + DURACAO_MONTAGEM. Status NA_FILA. rng é um random.Random (usar jogo.rng).
-- GeradorClientes(jogo)  thread. Hoje só espera o jogo encerrar; implementar no marco M4:
+- GeradorClientes(jogo)  thread produtora, que a cada rodada:
     repetir:
         esperar um intervalo sorteado em config.intervalo_clientes * escala_tempo
             (dificuldade progressiva: -10% a cada 30 s de jogo, mínimo 4 s * escala_tempo)

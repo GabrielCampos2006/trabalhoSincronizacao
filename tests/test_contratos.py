@@ -10,7 +10,6 @@ from unittest import mock
 import config
 from core.balcoes import BalcaoSaida, PilhaSuja
 from core.auditoria import Auditoria
-from core.dubles import RecursoFalso
 from core.estoque import Estoque
 from core.jogo import Jogo
 from core.modelos import NOMES_RECURSOS, Config, Modo, config_demo
@@ -79,7 +78,7 @@ def test_jogo_snapshot_monta_as_chaves_do_formato():
 
 def test_jogo_inicia_e_encerra_sem_deixar_threads():
     antes = threading.active_count()
-    jogo = Jogo(Config(), dubles=True)
+    jogo = Jogo(Config())
     jogo.iniciar()
     assert threading.active_count() - antes == 3 + 3      # 3 cozinheiros + gerador, supervisor, comandos
     jogo.encerrar()
@@ -87,7 +86,7 @@ def test_jogo_inicia_e_encerra_sem_deixar_threads():
 
 
 def test_perfil_de_demonstracao_cria_garcom_auto_e_barreira():
-    jogo = Jogo(config_demo(Modo.INSEGURO), dubles=True)
+    jogo = Jogo(config_demo(Modo.INSEGURO))
     assert jogo.barreira is not None and jogo.barreira.parties == 8
     antes = threading.active_count()
     jogo.iniciar()
@@ -97,7 +96,7 @@ def test_perfil_de_demonstracao_cria_garcom_auto_e_barreira():
 
 
 def test_relogio_da_partida_desconta_a_pausa():
-    jogo = Jogo(Config(), dubles=True)
+    jogo = Jogo(Config())
     jogo.iniciar()
     time.sleep(0.2)
     jogo.pausar()
@@ -105,13 +104,3 @@ def test_relogio_da_partida_desconta_a_pausa():
     jogo.continuar()
     jogo.encerrar()
     assert 0.15 < jogo.agora() < 0.45        # ~0,2 s jogados, os 0,3 s pausados não contam
-
-
-def test_recurso_falso_respeita_o_limite():
-    avisos = []
-    r = RecursoFalso('fogoes', 2, True, lambda: avisos.append(1))
-    assert [r.tentar(), r.tentar(), r.tentar()] == [True, True, False]
-    r.liberar()
-    assert r.tentar() is True
-    assert r.snapshot() == {'em_uso': 2, 'capacidade': 2, 'max_em_uso': 2}
-    assert len(avisos) == 1
